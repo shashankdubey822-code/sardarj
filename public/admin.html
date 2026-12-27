@@ -891,15 +891,18 @@
 
     // Occasion Detection & AI Artwork Generation
     async function generateFestivalArtworkAI(customVal) {
-      const btn = event?.target || document.querySelector('#tab-broadcast .btn-gold');
-      const originalText = btn ? btn.innerText : '';
-      if (btn) btn.innerText = "⏳ Generating AI Artwork & Greeting...";
+      const btn = document.querySelector('#tab-broadcast .btn-gold');
+      const originalText = "✨ Generate Festival Artwork & Greeting (AI)";
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = "⏳ Generating AI Artwork & Greeting...";
+      }
 
       try {
         const res = await fetch('/api/admin?action=detect_occasion', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ custom_occasion: customVal })
+          body: JSON.stringify({ custom_occasion: customVal || '' })
         });
         const data = await res.json();
         if (data) {
@@ -911,7 +914,10 @@
       } catch (err) {
         console.error('Detection/Generation failed:', err);
       } finally {
-        if (btn) btn.innerText = originalText || "✨ Generate Festival Artwork & Greeting (AI)";
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = originalText;
+        }
       }
     }
 

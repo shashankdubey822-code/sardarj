@@ -153,68 +153,80 @@ module.exports = async (req, res) => {
   // 3. DETECT OCCASION & GENERATE 4-5 LINE GREETING NOTE
   if (action === 'detect_occasion') {
     const today = req.body?.date || new Date().toISOString().slice(0, 10);
-    const customOccasion = req.body?.custom_occasion;
+    const customOccasion = String(req.body?.custom_occasion || '').trim();
+    const fallbackOccasion = customOccasion || "Auspicious Festive Greetings ✨";
 
     const DEFAULT_FESTIVE_IMAGE = "https://ovdvycumqsjgvlsickjy.supabase.co/storage/v1/object/public/broadcasts/diwali_greeting_bedi_fashion.jpg";
-    let prompt = "";
-    if (customOccasion) {
-      prompt = `Occasion: "${customOccasion}". Write an authentic, respectful 4-5 line festive greeting in Indian business English with rich celebratory emojis (🪔✨🌟🙏🌸). Represent the sender as "Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad)". Express heartfelt prayers for prosperity, health, and family happiness. Format as JSON: { "occasion": "${customOccasion}", "greeting_note": "4-5 lines note", "image_url": "${DEFAULT_FESTIVE_IMAGE}" }`;
-    } else {
-      prompt = `Today's date is ${today}. 
-1. Check major Indian celebrations (Hindu, Muslim, Sikh, Christian, National: Diwali, Holi, Eid, Gurpurab, New Year, Christmas, Independence Day, etc.). 
-2. If there is a holiday or upcoming festival, identify it. If none, select "Auspicious Festive Greetings".
-3. Write a respectful, warm 4-5 line greeting note with rich festive emojis representing "Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad)" wishing prosperity, joy, and peace.
-Format as JSON: { "occasion": "Festival Name", "greeting_note": "4-5 line note with emojis", "image_url": "${DEFAULT_FESTIVE_IMAGE}" }`;
+    const buildFallbackNote = (occ) =>
+      `✨ *${occ} | Festive Greetings from Bedi Fashion™* ✨\n\n` +
+      `🙏 Warmest wishes on the auspicious occasion of ${occ} to you and your beloved family!\n` +
+      `🌟 May this celebration bring boundless joy, prosperity, peace, and vibrant health.\n` +
+      `🌸 We deeply cherish your trusted relationship with us since 1987.\n\n` +
+      `*With sincere respect, warm prayers & festive regards,*\n` +
+      `*Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad & Noida)* 🇮🇳🙏`;
+
+    const prompt = customOccasion
+      ? `Occasion: "${customOccasion}". Write an authentic, respectful 4-5 line festive greeting in Indian business English with celebratory emojis matching ${customOccasion}. Represent the sender as "Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad & Noida)". Express heartfelt prayers for prosperity, health, and family happiness. Return ONLY valid JSON: { "occasion": "${customOccasion}", "greeting_note": "4-5 line note", "image_url": "${DEFAULT_FESTIVE_IMAGE}" }`
+      : `Today's date is ${today}. Identify the nearest major Indian celebration (Hindu, Muslim, Sikh, Christian, or National). Write a respectful, warm 4-5 line greeting note with matching festive emojis representing "Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad & Noida)". Return ONLY valid JSON: { "occasion": "Festival Name", "greeting_note": "4-5 line note with emojis", "image_url": "${DEFAULT_FESTIVE_IMAGE}" }`;
+
+    if (!GEMINI_API_KEY) {
+      return res.status(200).json({
+        occasion: fallbackOccasion,
+        image_url: DEFAULT_FESTIVE_IMAGE,
+        greeting_note: buildFallbackNote(fallbackOccasion),
+        warning: "GEMINI_API_KEY is not configured in Vercel Environment Variables."
+      });
     }
 
     try {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
       const payload = JSON.stringify({
-        model: "gemini-3.8-flash",
-        input: prompt,
-        generation_config: { max_output_tokens: 400 }
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          maxOutputTokens: 500,
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingBudget: 0 }
+        }
       });
 
       const aiRes = await new Promise((resolve, reject) => {
-        const req = https.request(new URL("https://generativelanguage.googleapis.com/v1beta/interactions"), {
+        const aiReq = https.request(new URL(geminiUrl), {
           method: 'POST',
+          timeout: 9000,
           headers: {
             'Content-Type': 'application/json',
-            'x-goog-api-key': GEMINI_API_KEY,
-            'Api-Revision': '2026-05-20',
             'Content-Length': Buffer.byteLength(payload)
           }
         }, (r) => {
           let str = '';
           r.on('data', d => str += d);
-          r.on('end', () => resolve(str));
+          r.on('end', () => resolve({ status: r.statusCode, body: str }));
         });
-        req.on('error', reject);
-        req.write(payload);
-        req.end();
+        aiReq.on('timeout', () => aiReq.destroy(new Error('Gemini request timed out')));
+        aiReq.on('error', reject);
+        aiReq.write(payload);
+        aiReq.end();
       });
 
-      const parsed = JSON.parse(aiRes);
-      let text = parsed.output_text || '';
-      if (!text && Array.isArray(parsed.steps)) {
-        text = parsed.steps
-          .filter(s => s?.type === 'model_output')
-          .flatMap(s => (s.content || []).filter(c => c?.type === 'text').map(c => c.text))
-          .join('\n');
-      }
-      
-      // Clean JSON if returned in markdown code blocks
-      text = text.replace(/```json/g, '').replace(/```/g, '').trim();
+      const parsed = JSON.parse(aiRes.body || '{}');
+      const text = (parsed?.candidates?.[0]?.content?.parts?.[0]?.text || '')
+        .replace(/```json/g, '')
+        .replace(/```/g, '')
+        .trim();
+
       let resJson = {};
       try {
         resJson = JSON.parse(text);
       } catch (_) {
         resJson = {
-          occasion: customOccasion || "Diwali 🪔",
+          occasion: fallbackOccasion,
           image_url: DEFAULT_FESTIVE_IMAGE,
-          greeting_note: text || `🪔✨ *शुभ दीपावली | Festive Greetings from Bedi Fashion™* ✨🪔\n\n🙏 Warmest Diwali greetings and heartfelt blessings to you and your beloved family!\n🌟 May the divine glow of Diwali fill your life with boundless joy, prosperity, peace, and vibrant health.\n🌸 We deeply cherish your trusted relationship with us.\n\n🎆 *With sincere respect, warm prayers & festive regards,*\n*Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad)* 🇮🇳🙏`
+          greeting_note: text || buildFallbackNote(fallbackOccasion)
         };
       }
 
+      if (!resJson.occasion) resJson.occasion = fallbackOccasion;
+      if (!resJson.greeting_note) resJson.greeting_note = buildFallbackNote(resJson.occasion);
       if (!resJson.image_url || resJson.image_url.startsWith('/images/')) {
         resJson.image_url = DEFAULT_FESTIVE_IMAGE;
       }
@@ -222,9 +234,10 @@ Format as JSON: { "occasion": "Festival Name", "greeting_note": "4-5 line note w
       return res.status(200).json(resJson);
     } catch (e) {
       return res.status(200).json({
-        occasion: customOccasion || "Diwali 🪔",
+        occasion: fallbackOccasion,
         image_url: DEFAULT_FESTIVE_IMAGE,
-        greeting_note: `🪔✨ *शुभ दीपावली | Festive Greetings from Bedi Fashion™* ✨🪔\n\n🙏 Warmest Diwali greetings and heartfelt blessings to you and your beloved family!\n🌟 May the divine glow of Diwali fill your life with boundless joy, prosperity, peace, and vibrant health.\n🌸 We deeply cherish your trusted relationship with us.\n\n🎆 *With sincere respect, warm prayers & festive regards,*\n*Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad)* 🇮🇳🙏`
+        greeting_note: buildFallbackNote(fallbackOccasion),
+        warning: e.message
       });
     }
   }
@@ -251,12 +264,20 @@ Format as JSON: { "occasion": "Festival Name", "greeting_note": "4-5 line note w
 
     let successCount = 0;
     let failCount = 0;
+    let lastError = null;
+
+    if (!WHATSAPP_TOKEN) {
+      return res.status(500).json({
+        success: false,
+        error: 'WHATSAPP_TOKEN is missing in Vercel Environment Variables. Add your Meta token in Vercel Settings -> Environment Variables and redeploy.'
+      });
+    }
 
     for (const r of recipients) {
       const toPhone = normalizePhone(r.phone);
       if (!toPhone) continue;
 
-      const metaUrl = `https://graph.facebook.com/v25.0/${PHONE_NUMBER_ID}/messages`;
+      const metaUrl = `https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`;
       const msgPayload = imageUrl
         ? {
             messaging_product: "whatsapp",
@@ -288,7 +309,7 @@ Format as JSON: { "occasion": "Festival Name", "greeting_note": "4-5 line note w
             res.on('data', d => str += d);
             res.on('end', () => resolve({ status: res.statusCode, body: str }));
           });
-          req.on('error', () => resolve({ status: 500 }));
+          req.on('error', (err) => resolve({ status: 500, body: err.message }));
           req.write(payloadStr);
           req.end();
         });
@@ -297,17 +318,25 @@ Format as JSON: { "occasion": "Festival Name", "greeting_note": "4-5 line note w
           successCount++;
         } else {
           failCount++;
+          try {
+            const parsedErr = JSON.parse(metaRes.body || '{}');
+            lastError = parsedErr?.error?.message || `Meta HTTP ${metaRes.status}`;
+          } catch (_) {
+            lastError = metaRes.body || `Meta HTTP ${metaRes.status}`;
+          }
         }
-      } catch (_) {
+      } catch (err) {
         failCount++;
+        lastError = err.message;
       }
     }
 
     return res.status(200).json({
-      success: true,
+      success: successCount > 0,
       sent: successCount,
       failed: failCount,
-      total_recipients: recipients.length
+      total_recipients: recipients.length,
+      error: failCount > 0 && successCount === 0 ? lastError : undefined
     });
   }
 
