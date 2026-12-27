@@ -544,9 +544,13 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label">Greeting Image URL (Auto-Generated via Gemini & Hosted on Supabase):</label>
-          <input type="text" id="image-url" class="form-input" placeholder="Generated HTTPS image URL will appear here (or paste any image URL)">
-          <p id="image-gen-status" style="font-size:0.75rem; color:var(--text-muted); margin-top:0.3rem;">No hardcoded defaults — images are generated dynamically from the prompt above using your Gemini API key.</p>
+          <label class="form-label">Greeting Image URL (Auto-Generated or Upload Your Own):</label>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
+            <input type="text" id="image-url" class="form-input" style="flex:1; min-width:220px;" placeholder="Generated HTTPS image URL will appear here (or upload/paste an image)">
+            <input type="file" id="broadcast-image-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" onchange="uploadBroadcastImage(event)">
+            <button type="button" class="btn-secondary" id="btn-upload-broadcast-img" onclick="document.getElementById('broadcast-image-file').click()" style="white-space:nowrap;">📤 Upload Image</button>
+          </div>
+          <p id="image-gen-status" style="font-size:0.75rem; color:var(--text-muted); margin-top:0.3rem;">Upload any JPG/PNG/WebP (up to 5 MB) directly to Supabase Storage for WhatsApp delivery, or generate dynamically with Gemini above.</p>
         </div>
 
         <!-- Live Preview -->
@@ -949,6 +953,60 @@
 
     async function detectOccasion(customVal) {
       return generateFestivalArtworkAI(customVal);
+    }
+
+    async function uploadBroadcastImage(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const imgStatus = document.getElementById('image-gen-status');
+      const uploadBtn = document.getElementById('btn-upload-broadcast-img');
+
+      if (file.size > 5 * 1024 * 1024) {
+        if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--danger);">File is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Please choose an image under 5 MB.</span>`;
+        return;
+      }
+
+      if (uploadBtn) {
+        uploadBtn.disabled = true;
+        uploadBtn.innerText = '⏳ Uploading...';
+      }
+      if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--gold-light);">⏳ Uploading ${file.name} to Supabase Storage...</span>`;
+
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const dataUrl = String(e.target?.result || '');
+          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+
+          const res = await fetch('/api/admin?action=upload_broadcast_image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filename: file.name.replace(/\.[^.]+$/, ''),
+              mimeType: file.type || 'image/jpeg',
+              base64
+            })
+          });
+          const data = await res.json();
+          if (res.ok && data.success && data.image_url) {
+            document.getElementById('image-url').value = data.image_url;
+            updatePreview();
+            if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--success);">✅ Uploaded ${file.name} to Supabase Storage and ready for WhatsApp broadcast!</span>`;
+          } else {
+            if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--danger);">Upload failed: ${data.error || ('HTTP ' + res.status)}</span>`;
+          }
+        } catch (err) {
+          if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--danger);">Upload error: ${err.message}</span>`;
+        } finally {
+          if (uploadBtn) {
+            uploadBtn.disabled = false;
+            uploadBtn.innerText = '📤 Upload Image';
+          }
+          event.target.value = '';
+        }
+      };
+      reader.readAsDataURL(file);
     }
 
     function updatePreview() {

@@ -320,7 +320,62 @@ module.exports = async (req, res) => {
     }
   }
 
-  // 4. BROADCAST FESTIVE GREETINGS VIA META WHATSAPP API
+  // 4. UPLOAD CUSTOM BROADCAST IMAGE TO SUPABASE STORAGE
+  if (action === 'upload_broadcast_image' && req.method === 'POST') {
+    try {
+      const { filename, mimeType, base64 } = req.body || {};
+      if (!base64) {
+        return res.status(400).json({ success: false, error: 'Image data is required' });
+      }
+      if (!SUPABASE_KEY) {
+        return res.status(500).json({ success: false, error: 'SUPABASE_SERVICE_ROLE_KEY is missing in Vercel Environment Variables' });
+      }
+
+      const safeMime = (mimeType && /^image\/(png|jpeg|jpg|webp|gif)$/i.test(mimeType)) ? mimeType : 'image/jpeg';
+      const ext = safeMime.includes('png') ? 'png' : safeMime.includes('webp') ? 'webp' : safeMime.includes('gif') ? 'gif' : 'jpg';
+      const cleanName = String(filename || 'broadcast').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+      const storageName = `${cleanName}_${Date.now()}.${ext}`;
+      const imgBuffer = Buffer.from(base64, 'base64');
+
+      if (imgBuffer.length > 5 * 1024 * 1024) {
+        return res.status(400).json({ success: false, error: 'Image must be 5 MB or smaller for WhatsApp delivery' });
+      }
+
+      const uploadUrl = `${SUPABASE_URL}/storage/v1/object/broadcasts/${storageName}`;
+      const uploadRes = await new Promise((resolve, reject) => {
+        const upReq = https.request(new URL(uploadUrl), {
+          method: 'POST',
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Authorization': `Bearer ${SUPABASE_KEY}`,
+            'Content-Type': safeMime,
+            'Content-Length': imgBuffer.length,
+            'x-upsert': 'true'
+          }
+        }, (r) => {
+          let str = '';
+          r.on('data', d => str += d);
+          r.on('end', () => resolve({ status: r.statusCode, body: str }));
+        });
+        upReq.on('error', reject);
+        upReq.write(imgBuffer);
+        upReq.end();
+      });
+
+      if (uploadRes.status >= 200 && uploadRes.status < 300) {
+        const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/broadcasts/${storageName}`;
+        return res.status(200).json({ success: true, image_url: publicUrl });
+      }
+      return res.status(502).json({
+        success: false,
+        error: `Supabase Storage upload failed (${uploadRes.status}): ${uploadRes.body}`
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  // 5. BROADCAST FESTIVE GREETINGS VIA META WHATSAPP API
   if (action === 'broadcast' && req.method === 'POST') {
     const { imageUrl, greetingNote, testPhone } = req.body || {};
 
