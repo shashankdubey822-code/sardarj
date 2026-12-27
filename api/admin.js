@@ -181,13 +181,12 @@ module.exports = async (req, res) => {
 
     try {
       // Step 1: Generate occasion, greeting note & image prompt with Gemini
-      const textUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+      const textUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
       const textPayload = JSON.stringify({
         contents: [{ parts: [{ text: promptInstruction }] }],
         generationConfig: {
           maxOutputTokens: 600,
-          responseMimeType: "application/json",
-          thinkingConfig: { thinkingBudget: 0 }
+          responseMimeType: "application/json"
         }
       });
 
