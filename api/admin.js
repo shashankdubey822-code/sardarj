@@ -150,94 +150,173 @@ module.exports = async (req, res) => {
     }
   }
 
-  // 3. DETECT OCCASION & GENERATE 4-5 LINE GREETING NOTE
+  // 3. DYNAMIC PROMPT-DRIVEN OCCASION, GREETING & IMAGE GENERATOR (ZERO HARDCODING)
   if (action === 'detect_occasion') {
     const today = req.body?.date || new Date().toISOString().slice(0, 10);
     const customOccasion = String(req.body?.custom_occasion || '').trim();
-    const fallbackOccasion = customOccasion || "Auspicious Festive Greetings ✨";
-
-    const DEFAULT_FESTIVE_IMAGE = "https://ovdvycumqsjgvlsickjy.supabase.co/storage/v1/object/public/broadcasts/diwali_greeting_bedi_fashion.jpg";
-    const buildFallbackNote = (occ) =>
-      `✨ *${occ} | Festive Greetings from Bedi Fashion™* ✨\n\n` +
-      `🙏 Warmest wishes on the auspicious occasion of ${occ} to you and your beloved family!\n` +
-      `🌟 May this celebration bring boundless joy, prosperity, peace, and vibrant health.\n` +
-      `🌸 We deeply cherish your trusted relationship with us since 1987.\n\n` +
-      `*With sincere respect, warm prayers & festive regards,*\n` +
-      `*Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad & Noida)* 🇮🇳🙏`;
-
-    const prompt = customOccasion
-      ? `Occasion: "${customOccasion}". Write an authentic, respectful 4-5 line festive greeting in Indian business English with celebratory emojis matching ${customOccasion}. Represent the sender as "Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad & Noida)". Express heartfelt prayers for prosperity, health, and family happiness. Return ONLY valid JSON: { "occasion": "${customOccasion}", "greeting_note": "4-5 line note", "image_url": "${DEFAULT_FESTIVE_IMAGE}" }`
-      : `Today's date is ${today}. Identify the nearest major Indian celebration (Hindu, Muslim, Sikh, Christian, or National). Write a respectful, warm 4-5 line greeting note with matching festive emojis representing "Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad & Noida)". Return ONLY valid JSON: { "occasion": "Festival Name", "greeting_note": "4-5 line note with emojis", "image_url": "${DEFAULT_FESTIVE_IMAGE}" }`;
+    const customPrompt = String(req.body?.custom_prompt || '').trim();
 
     if (!GEMINI_API_KEY) {
-      return res.status(200).json({
-        occasion: fallbackOccasion,
-        image_url: DEFAULT_FESTIVE_IMAGE,
-        greeting_note: buildFallbackNote(fallbackOccasion),
-        warning: "GEMINI_API_KEY is not configured in Vercel Environment Variables."
+      return res.status(500).json({
+        success: false,
+        error: "GEMINI_API_KEY is not configured in Vercel Environment Variables."
       });
     }
 
+    const promptInstruction = [
+      customOccasion
+        ? `Target occasion: "${customOccasion}".`
+        : `Today's date is ${today}. Identify the nearest major Indian celebration (Hindu, Muslim, Sikh, Christian, or National).`,
+      customPrompt
+        ? `User instructions/theme: "${customPrompt}".`
+        : `Tone: respectful, warm, dignified Indian business greeting.`,
+      `Sender: "Sardar Guru Charan Singh Bedi & The Entire Family at Bedi Fashion™ (Faridabad & Noida)".`,
+      `Return ONLY valid JSON with these exact keys:`,
+      `{`,
+      `  "occasion": "Short occasion title with 1 matching emoji",`,
+      `  "greeting_note": "4-5 line WhatsApp greeting with matching festive emojis, ending with sender name",`,
+      `  "image_prompt": "Detailed photorealistic greeting-card prompt depicting this specific occasion and user theme, warm festive lighting, dignified elder Sikh gentleman bareheaded in Namaste pose on tasteful cultural backdrop, no garbled text"`,
+      `}`
+    ].join("\n");
+
     try {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
-      const payload = JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
+      // Step 1: Generate occasion, greeting note & image prompt with Gemini
+      const textUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+      const textPayload = JSON.stringify({
+        contents: [{ parts: [{ text: promptInstruction }] }],
         generationConfig: {
-          maxOutputTokens: 500,
+          maxOutputTokens: 600,
           responseMimeType: "application/json",
           thinkingConfig: { thinkingBudget: 0 }
         }
       });
 
       const aiRes = await new Promise((resolve, reject) => {
-        const aiReq = https.request(new URL(geminiUrl), {
+        const aiReq = https.request(new URL(textUrl), {
           method: 'POST',
-          timeout: 9000,
+          timeout: 12000,
           headers: {
             'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload)
+            'Content-Length': Buffer.byteLength(textPayload)
           }
         }, (r) => {
           let str = '';
           r.on('data', d => str += d);
           r.on('end', () => resolve({ status: r.statusCode, body: str }));
         });
-        aiReq.on('timeout', () => aiReq.destroy(new Error('Gemini request timed out')));
+        aiReq.on('timeout', () => aiReq.destroy(new Error('Gemini text generation timed out')));
         aiReq.on('error', reject);
-        aiReq.write(payload);
+        aiReq.write(textPayload);
         aiReq.end();
       });
 
       const parsed = JSON.parse(aiRes.body || '{}');
-      const text = (parsed?.candidates?.[0]?.content?.parts?.[0]?.text || '')
+      if (aiRes.status !== 200) {
+        return res.status(502).json({
+          success: false,
+          error: parsed?.error?.message || `Gemini API HTTP ${aiRes.status}`
+        });
+      }
+
+      const rawText = (parsed?.candidates?.[0]?.content?.parts?.[0]?.text || '')
         .replace(/```json/g, '')
         .replace(/```/g, '')
         .trim();
 
-      let resJson = {};
+      const resJson = JSON.parse(rawText);
+      const imagePrompt = resJson.image_prompt || customPrompt || resJson.occasion;
+
+      // Step 2: Generate image dynamically from imagePrompt using Gemini Image model
+      let generatedImageUrl = "";
+      let imageError = "";
       try {
-        resJson = JSON.parse(text);
-      } catch (_) {
-        resJson = {
-          occasion: fallbackOccasion,
-          image_url: DEFAULT_FESTIVE_IMAGE,
-          greeting_note: text || buildFallbackNote(fallbackOccasion)
-        };
+        const imgUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+        const imgPayload = JSON.stringify({
+          contents: [{ parts: [{ text: imagePrompt }] }],
+          generationConfig: { responseModalities: ["IMAGE"] }
+        });
+
+        const imgRes = await new Promise((resolve, reject) => {
+          const imgReq = https.request(new URL(imgUrl), {
+            method: 'POST',
+            timeout: 20000,
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Length': Buffer.byteLength(imgPayload)
+            }
+          }, (r) => {
+            let str = '';
+            r.on('data', d => str += d);
+            r.on('end', () => resolve({ status: r.statusCode, body: str }));
+          });
+          imgReq.on('timeout', () => imgReq.destroy(new Error('Gemini image generation timed out')));
+          imgReq.on('error', reject);
+          imgReq.write(imgPayload);
+          imgReq.end();
+        });
+
+        const imgParsed = JSON.parse(imgRes.body || '{}');
+        if (imgRes.status === 200) {
+          const parts = imgParsed?.candidates?.[0]?.content?.parts || [];
+          const imgPart = parts.find(p => p?.inlineData?.data);
+          if (imgPart) {
+            const mime = imgPart.inlineData.mimeType || 'image/png';
+            const ext = mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : 'png';
+            const imgBuffer = Buffer.from(imgPart.inlineData.data, 'base64');
+            const fileName = `festive_${Date.now()}.${ext}`;
+
+            if (SUPABASE_KEY) {
+              const uploadUrl = `${SUPABASE_URL}/storage/v1/object/broadcasts/${fileName}`;
+              const uploadRes = await new Promise((resolve, reject) => {
+                const upReq = https.request(new URL(uploadUrl), {
+                  method: 'POST',
+                  headers: {
+                    'apikey': SUPABASE_KEY,
+                    'Authorization': `Bearer ${SUPABASE_KEY}`,
+                    'Content-Type': mime,
+                    'Content-Length': imgBuffer.length,
+                    'x-upsert': 'true'
+                  }
+                }, (r) => {
+                  let str = '';
+                  r.on('data', d => str += d);
+                  r.on('end', () => resolve({ status: r.statusCode, body: str }));
+                });
+                upReq.on('error', reject);
+                upReq.write(imgBuffer);
+                upReq.end();
+              });
+
+              if (uploadRes.status >= 200 && uploadRes.status < 300) {
+                generatedImageUrl = `${SUPABASE_URL}/storage/v1/object/public/broadcasts/${fileName}`;
+              } else {
+                imageError = `Supabase Storage upload failed (${uploadRes.status})`;
+              }
+            } else {
+              imageError = "SUPABASE_SERVICE_ROLE_KEY missing on Vercel (cannot upload generated image to storage).";
+            }
+          } else {
+            imageError = "Image model returned no image data.";
+          }
+        } else {
+          imageError = imgParsed?.error?.message || `Image model HTTP ${imgRes.status}`;
+        }
+      } catch (imgErr) {
+        imageError = imgErr.message;
       }
 
-      if (!resJson.occasion) resJson.occasion = fallbackOccasion;
-      if (!resJson.greeting_note) resJson.greeting_note = buildFallbackNote(resJson.occasion);
-      if (!resJson.image_url || resJson.image_url.startsWith('/images/')) {
-        resJson.image_url = DEFAULT_FESTIVE_IMAGE;
-      }
-
-      return res.status(200).json(resJson);
-    } catch (e) {
       return res.status(200).json({
-        occasion: fallbackOccasion,
-        image_url: DEFAULT_FESTIVE_IMAGE,
-        greeting_note: buildFallbackNote(fallbackOccasion),
-        warning: e.message
+        success: true,
+        occasion: resJson.occasion || customOccasion || "Festive Greetings",
+        greeting_note: resJson.greeting_note || "",
+        image_prompt: imagePrompt,
+        image_url: generatedImageUrl,
+        image_error: imageError || undefined
+      });
+    } catch (e) {
+      return res.status(502).json({
+        success: false,
+        error: e.message
       });
     }
   }
