@@ -518,23 +518,12 @@
           <div id="template-meta-info" style="margin-top:0.5rem; font-size:0.8rem; color:var(--text-muted);"></div>
         </div>
 
-        <div id="template-header-image-group" class="form-group" style="display:none;">
-          <label class="form-label">Template Header Photo (JPG / PNG / WebP):</label>
-          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
-            <input type="text" id="image-url" class="form-input" style="flex:1; min-width:220px;" placeholder="Upload an image or paste an HTTPS image URL">
-            <input type="file" id="broadcast-image-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" onchange="uploadBroadcastImage(event)">
-            <button type="button" class="btn-secondary" id="btn-upload-broadcast-img" onclick="document.getElementById('broadcast-image-file').click()" style="white-space:nowrap;">📤 Upload Image</button>
-          </div>
-          <p id="image-gen-status" style="font-size:0.75rem; color:var(--text-muted); margin-top:0.3rem;">Upload any JPG/PNG/WebP (up to 5 MB) to Supabase Storage for the template image header.</p>
-        </div>
-
         <div id="template-variables-container" style="display:none;"></div>
 
         <!-- Live Preview -->
         <div class="card-title" style="margin-top: 1.5rem;">📱 WhatsApp Template Live Preview</div>
         <div class="wa-preview">
           <div class="wa-bubble">
-            <img id="preview-img" class="wa-img" style="display:none;" alt="Template Header Image">
             <div id="preview-caption" class="wa-caption" style="color:#111b21;">Select a template above to preview...</div>
             <div id="preview-footer" style="font-size:0.75rem; color:#667781; margin-top:6px;"></div>
           </div>
@@ -1020,12 +1009,10 @@
     function onTemplateSelected() {
       const tpl = getSelectedTemplate();
       const infoDiv = document.getElementById('template-meta-info');
-      const imgGroup = document.getElementById('template-header-image-group');
       const varsContainer = document.getElementById('template-variables-container');
 
       if (!tpl) {
         if (infoDiv) infoDiv.innerHTML = '';
-        if (imgGroup) imgGroup.style.display = 'none';
         if (varsContainer) {
           varsContainer.style.display = 'none';
           varsContainer.innerHTML = '';
@@ -1040,13 +1027,7 @@
       }
 
       const components = tpl.components || [];
-      const headerComp = components.find(c => c.type === 'HEADER');
       const bodyComp = components.find(c => c.type === 'BODY');
-
-      // Show image upload only if template has IMAGE header
-      if (imgGroup) {
-        imgGroup.style.display = (headerComp && headerComp.format === 'IMAGE') ? 'block' : 'none';
-      }
 
       // Detect {{1}}, {{2}}, ... variables in body text
       const bodyText = bodyComp?.text || '';
@@ -1075,78 +1056,18 @@
       return Array.from(document.querySelectorAll('.tpl-var-input')).map(el => el.value.trim());
     }
 
-    async function uploadBroadcastImage(event) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-
-      const imgStatus = document.getElementById('image-gen-status');
-      const uploadBtn = document.getElementById('btn-upload-broadcast-img');
-
-      if (file.size > 5 * 1024 * 1024) {
-        if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--danger);">File is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Please choose an image under 5 MB.</span>`;
-        return;
-      }
-
-      if (uploadBtn) {
-        uploadBtn.disabled = true;
-        uploadBtn.innerText = '⏳ Uploading...';
-      }
-      if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--gold-light);">⏳ Uploading ${file.name} to Supabase Storage...</span>`;
-
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        try {
-          const dataUrl = String(e.target?.result || '');
-          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-
-          const res = await fetch('/api/admin?action=upload_broadcast_image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              filename: file.name.replace(/\.[^.]+$/, ''),
-              mimeType: file.type || 'image/jpeg',
-              base64
-            })
-          });
-          const data = await res.json();
-          if (res.ok && data.success && data.image_url) {
-            document.getElementById('image-url').value = data.image_url;
-            updatePreview();
-            if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--success);">✅ Uploaded ${file.name} to Supabase Storage and ready for template header!</span>`;
-          } else {
-            if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--danger);">Upload failed: ${data.error || ('HTTP ' + res.status)}</span>`;
-          }
-        } catch (err) {
-          if (imgStatus) imgStatus.innerHTML = `<span style="color:var(--danger);">Upload error: ${err.message}</span>`;
-        } finally {
-          if (uploadBtn) {
-            uploadBtn.disabled = false;
-            uploadBtn.innerText = '📤 Upload Image';
-          }
-          event.target.value = '';
-        }
-      };
-      reader.readAsDataURL(file);
-    }
-
     function updatePreview() {
       const tpl = getSelectedTemplate();
-      const previewImg = document.getElementById('preview-img');
       const previewCaption = document.getElementById('preview-caption');
       const previewFooter = document.getElementById('preview-footer');
 
       if (!tpl) {
         if (previewCaption) previewCaption.innerText = 'Select an approved template above to preview...';
         if (previewFooter) previewFooter.innerText = '';
-        if (previewImg) {
-          previewImg.removeAttribute('src');
-          previewImg.style.display = 'none';
-        }
         return;
       }
 
       const components = tpl.components || [];
-      const headerComp = components.find(c => c.type === 'HEADER');
       const bodyComp = components.find(c => c.type === 'BODY');
       const footerComp = components.find(c => c.type === 'FOOTER');
 
@@ -1158,19 +1079,7 @@
 
       if (previewCaption) previewCaption.innerText = bodyText || '(Empty template body)';
       if (previewFooter) previewFooter.innerText = footerComp?.text || '';
-
-      const imgInput = document.getElementById('image-url');
-      const img = (headerComp && headerComp.format === 'IMAGE' && imgInput) ? imgInput.value.trim() : '';
-      if (img) {
-        previewImg.src = img;
-        previewImg.style.display = 'block';
-      } else {
-        previewImg.removeAttribute('src');
-        previewImg.style.display = 'none';
-      }
     }
-
-    document.getElementById('image-url')?.addEventListener('input', updatePreview);
 
     function buildTemplateBroadcastPayload(extra = {}) {
       const tpl = getSelectedTemplate();
@@ -1181,15 +1090,6 @@
         throw new Error(`Template "${tpl.name}" is ${tpl.status} (must be APPROVED by Meta).`);
       }
 
-      const headerComp = (tpl.components || []).find(c => c.type === 'HEADER');
-      const imageUrl = (headerComp && headerComp.format === 'IMAGE')
-        ? (document.getElementById('image-url')?.value.trim() || '')
-        : '';
-
-      if (headerComp && headerComp.format === 'IMAGE' && !imageUrl) {
-        throw new Error('This template requires an Image Header. Please upload or paste an image URL.');
-      }
-
       const bodyParams = getTemplateBodyParams();
       if (bodyParams.some(v => !v)) {
         throw new Error('Please fill in all template variable fields.');
@@ -1198,7 +1098,6 @@
       return {
         templateName: tpl.name,
         templateLanguage: tpl.language || 'en',
-        imageUrl: imageUrl || undefined,
         bodyParams: bodyParams.length > 0 ? bodyParams : undefined,
         ...extra
       };
