@@ -8,6 +8,7 @@ const SUPABASE_KEY =
   "";
 const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN || "";
 const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID || "1373460992523647";
+const WABA_ID = process.env.WABA_ID || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || "1651591733131359";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 
 // Helper for Supabase REST requests
@@ -92,6 +93,88 @@ module.exports = async (req, res) => {
       });
     } catch (err) {
       return res.status(500).json({ error: String(err) });
+    }
+  }
+
+  // 1B. BULK DELETE CONTACTS (BY IDS OR ALL)
+  if (action === 'delete_contacts' && req.method === 'POST') {
+    try {
+      const { ids, deleteAll } = req.body || {};
+      if (!SUPABASE_KEY) {
+        return res.status(500).json({ success: false, error: 'SUPABASE_SERVICE_ROLE_KEY is missing.' });
+      }
+
+      let endpoint = '';
+      if (deleteAll === true) {
+        endpoint = 'customer_contacts?id=gt.0';
+      } else if (Array.isArray(ids) && ids.length > 0) {
+        const cleanIds = ids.map(id => Number(id)).filter(id => Number.isInteger(id) && id > 0);
+        if (cleanIds.length === 0) {
+          return res.status(400).json({ success: false, error: 'No valid contact IDs provided.' });
+        }
+        endpoint = `customer_contacts?id=in.(${cleanIds.join(',')})`;
+      } else {
+        return res.status(400).json({ success: false, error: 'Provide ids array or deleteAll: true.' });
+      }
+
+      const delRes = await supabaseFetch(endpoint, 'DELETE');
+      if (delRes.status >= 200 && delRes.status < 300) {
+        const deletedCount = Array.isArray(delRes.data) ? delRes.data.length : (deleteAll ? 'all' : ids.length);
+        return res.status(200).json({ success: true, deleted: deletedCount });
+      }
+      return res.status(502).json({ success: false, error: `Supabase delete failed (${delRes.status})` });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: String(err) });
+    }
+  }
+
+  // 1C. FETCH APPROVED META MESSAGE TEMPLATES
+  if (action === 'get_templates') {
+    if (!WHATSAPP_TOKEN) {
+      return res.status(500).json({
+        success: false,
+        error: 'WHATSAPP_TOKEN is missing in Vercel Environment Variables.'
+      });
+    }
+    try {
+      const metaUrl = `https://graph.facebook.com/v25.0/${WABA_ID}/message_templates?limit=100`;
+      const metaRes = await new Promise((resolve, reject) => {
+        const mReq = https.request(new URL(metaUrl), {
+          method: 'GET',
+          headers: { 'Authorization': `Bearer ${WHATSAPP_TOKEN}` }
+        }, (mRes) => {
+          let str = '';
+          mRes.on('data', d => str += d);
+          mRes.on('end', () => resolve({ status: mRes.statusCode, body: str }));
+        });
+        mReq.on('error', reject);
+        mReq.end();
+      });
+
+      const parsed = JSON.parse(metaRes.body || '{}');
+      if (metaRes.status !== 200) {
+        return res.status(502).json({
+          success: false,
+          error: parsed?.error?.message || `Meta API HTTP ${metaRes.status}`
+        });
+      }
+
+      const templates = (parsed.data || []).map(t => ({
+        id: t.id,
+        name: t.name,
+        status: t.status,
+        category: t.category,
+        language: t.language,
+        components: t.components || []
+      }));
+
+      return res.status(200).json({
+        success: true,
+        waba_id: WABA_ID,
+        templates
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
     }
   }
 
@@ -375,17 +458,27 @@ module.exports = async (req, res) => {
     }
   }
 
-  // 5. BROADCAST FESTIVE GREETINGS VIA META WHATSAPP API
+  // 5. BROADCAST VIA META WHATSAPP TEMPLATE API (OR IN-WINDOW FALLBACK)
   if (action === 'broadcast' && req.method === 'POST') {
-    const { imageUrl, greetingNote, testPhone } = req.body || {};
+    const {
+      templateName,
+      templateLanguage,
+      bodyParams,
+      imageUrl,
+      greetingNote,
+      testPhone,
+      selectedPhones
+    } = req.body || {};
 
-    if (!greetingNote) {
-      return res.status(400).json({ error: 'Greeting note is required' });
+    if (!templateName && !greetingNote) {
+      return res.status(400).json({ error: 'Select a Meta approved template (or provide greetingNote)' });
     }
 
     let recipients = [];
     if (testPhone) {
       recipients = [{ phone: normalizePhone(testPhone), name: 'Test User' }];
+    } else if (Array.isArray(selectedPhones) && selectedPhones.length > 0) {
+      recipients = selectedPhones.map(p => ({ phone: normalizePhone(p), name: 'Customer' })).filter(r => r.phone);
     } else {
       const contactsRes = await supabaseFetch('customer_contacts?select=phone,name');
       recipients = Array.isArray(contactsRes.data) ? contactsRes.data : [];
@@ -410,22 +503,51 @@ module.exports = async (req, res) => {
       const toPhone = normalizePhone(r.phone);
       if (!toPhone) continue;
 
-      const metaUrl = `https://graph.facebook.com/v21.0/${PHONE_NUMBER_ID}/messages`;
-      const msgPayload = imageUrl
-        ? {
-            messaging_product: "whatsapp",
-            recipient_type: "individual",
-            to: toPhone,
-            type: "image",
-            image: { link: imageUrl, caption: greetingNote }
+      const metaUrl = `https://graph.facebook.com/v25.0/${PHONE_NUMBER_ID}/messages`;
+      let msgPayload;
+
+      if (templateName) {
+        const components = [];
+        if (imageUrl) {
+          components.push({
+            type: "header",
+            parameters: [{ type: "image", image: { link: imageUrl } }]
+          });
+        }
+        if (Array.isArray(bodyParams) && bodyParams.length > 0) {
+          components.push({
+            type: "body",
+            parameters: bodyParams.map(val => ({ type: "text", text: String(val) }))
+          });
+        }
+        msgPayload = {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: toPhone,
+          type: "template",
+          template: {
+            name: templateName,
+            language: { code: templateLanguage || "en" },
+            ...(components.length > 0 ? { components } : {})
           }
-        : {
-            messaging_product: "whatsapp",
-            recipient_type: "individual",
-            to: toPhone,
-            type: "text",
-            text: { body: greetingNote }
-          };
+        };
+      } else {
+        msgPayload = imageUrl
+          ? {
+              messaging_product: "whatsapp",
+              recipient_type: "individual",
+              to: toPhone,
+              type: "image",
+              image: { link: imageUrl, caption: greetingNote }
+            }
+          : {
+              messaging_product: "whatsapp",
+              recipient_type: "individual",
+              to: toPhone,
+              type: "text",
+              text: { body: greetingNote }
+            };
+      }
 
       try {
         const payloadStr = JSON.stringify(msgPayload);
