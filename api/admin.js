@@ -159,14 +159,22 @@ module.exports = async (req, res) => {
         });
       }
 
-      const templates = (parsed.data || []).map(t => ({
-        id: t.id,
-        name: t.name,
-        status: t.status,
-        category: t.category,
-        language: t.language,
-        components: t.components || []
-      }));
+      const templates = (parsed.data || []).map(t => {
+        const comps = t.components || [];
+        const headerComp = comps.find(c => c.type === 'HEADER');
+        const headerImageUrl = (headerComp && headerComp.format === 'IMAGE')
+          ? (headerComp.example?.header_handle?.[0] || '')
+          : '';
+        return {
+          id: t.id,
+          name: t.name,
+          status: t.status,
+          category: t.category,
+          language: t.language,
+          header_image_url: headerImageUrl,
+          components: comps
+        };
+      });
 
       return res.status(200).json({
         success: true,
@@ -499,6 +507,34 @@ module.exports = async (req, res) => {
       });
     }
 
+    // If broadcasting a template with an IMAGE header and no imageUrl was passed, auto-fetch from Meta
+    let resolvedImageUrl = imageUrl || '';
+    if (templateName && !resolvedImageUrl) {
+      try {
+        const tplUrl = `https://graph.facebook.com/v25.0/${WABA_ID}/message_templates?name=${encodeURIComponent(templateName)}`;
+        const tplRes = await new Promise((resolve) => {
+          const tReq = https.request(new URL(tplUrl), {
+            method: 'GET',
+            headers: { 'Authorization': `Bearer ${WHATSAPP_TOKEN}` }
+          }, (tRes) => {
+            let str = '';
+            tRes.on('data', d => str += d);
+            tRes.on('end', () => resolve({ status: tRes.statusCode, body: str }));
+          });
+          tReq.on('error', () => resolve({ status: 500, body: '{}' }));
+          tReq.end();
+        });
+        if (tplRes.status === 200) {
+          const tplParsed = JSON.parse(tplRes.body || '{}');
+          const matchedTpl = (tplParsed.data || [])[0];
+          const hComp = (matchedTpl?.components || []).find(c => c.type === 'HEADER' && c.format === 'IMAGE');
+          if (hComp?.example?.header_handle?.[0]) {
+            resolvedImageUrl = hComp.example.header_handle[0];
+          }
+        }
+      } catch (_) {}
+    }
+
     for (const r of recipients) {
       const toPhone = normalizePhone(r.phone);
       if (!toPhone) continue;
@@ -508,10 +544,10 @@ module.exports = async (req, res) => {
 
       if (templateName) {
         const components = [];
-        if (imageUrl) {
+        if (resolvedImageUrl) {
           components.push({
             type: "header",
-            parameters: [{ type: "image", image: { link: imageUrl } }]
+            parameters: [{ type: "image", image: { link: resolvedImageUrl } }]
           });
         }
         if (Array.isArray(bodyParams) && bodyParams.length > 0) {
