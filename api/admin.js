@@ -535,6 +535,32 @@ module.exports = async (req, res) => {
       } catch (_) {}
     }
 
+    // Upload image to Meta Media API once so Meta never fails downloading scontent.whatsapp.net links asynchronously
+    let resolvedMediaId = '';
+    if (templateName && resolvedImageUrl) {
+      try {
+        const imgRes = await fetch(resolvedImageUrl);
+        if (imgRes.ok) {
+          const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
+          const imgBuf = await imgRes.arrayBuffer();
+          const form = new FormData();
+          form.append('messaging_product', 'whatsapp');
+          form.append('type', contentType);
+          form.append('file', new Blob([imgBuf], { type: contentType }), 'template_header.jpg');
+
+          const mediaUpload = await fetch(`https://graph.facebook.com/v25.0/${PHONE_NUMBER_ID}/media`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${WHATSAPP_TOKEN}` },
+            body: form
+          });
+          if (mediaUpload.ok) {
+            const mediaJson = await mediaUpload.json();
+            if (mediaJson?.id) resolvedMediaId = mediaJson.id;
+          }
+        }
+      } catch (_) {}
+    }
+
     for (const r of recipients) {
       const toPhone = normalizePhone(r.phone);
       if (!toPhone) continue;
@@ -544,7 +570,12 @@ module.exports = async (req, res) => {
 
       if (templateName) {
         const components = [];
-        if (resolvedImageUrl) {
+        if (resolvedMediaId) {
+          components.push({
+            type: "header",
+            parameters: [{ type: "image", image: { id: resolvedMediaId } }]
+          });
+        } else if (resolvedImageUrl) {
           components.push({
             type: "header",
             parameters: [{ type: "image", image: { link: resolvedImageUrl } }]
