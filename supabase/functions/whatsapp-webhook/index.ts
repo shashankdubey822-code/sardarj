@@ -753,6 +753,43 @@ Gali Number 3, Beside RS Beauty Parlour, Opp. Punjab National Bank, F Block, Sec
   }
 }
 
+async function handleStatusUpdates(statuses: any[]) {
+  if (!Array.isArray(statuses) || statuses.length === 0) return;
+
+  for (const st of statuses) {
+    const recipient = String(st?.recipient_id || "").trim();
+    const deliveryStatus = String(st?.status || "").trim();
+    const msgId = String(st?.id || "").trim();
+    const firstErr = Array.isArray(st?.errors) && st.errors.length > 0 ? st.errors[0] : null;
+    const errCode = firstErr?.code ? String(firstErr.code) : "";
+    const errTitle = firstErr?.title || firstErr?.message || "";
+    const errDetails = firstErr?.error_data?.details || "";
+
+    if (deliveryStatus === "failed") {
+      console.error(`[WA_STATUS_FAILED] to=${recipient} code=${errCode} title="${errTitle}" details="${errDetails}" id=${msgId}`);
+    } else {
+      console.log(`[WA_STATUS] to=${recipient} status=${deliveryStatus} id=${msgId}`);
+    }
+
+    if (supabase && recipient && deliveryStatus) {
+      try {
+        const reqText = deliveryStatus === "failed"
+          ? `Delivery FAILED (${errCode || "unknown"}): ${errTitle}${errDetails ? " - " + errDetails : ""} | wamid: ${msgId}`
+          : `Delivery ${deliveryStatus.toUpperCase()} | wamid: ${msgId}`;
+
+        await supabase.from("b2b_inquiries").insert({
+          sender_id: recipient,
+          company_name: "whatsapp_status",
+          requirement: reqText.slice(0, 500),
+          status: (deliveryStatus === "failed" && errCode ? `status_failed_${errCode}` : `status_${deliveryStatus}`).slice(0, 150)
+        });
+      } catch (dbErr) {
+        console.warn("Could not save status receipt:", dbErr);
+      }
+    }
+  }
+}
+
 serve(async (req) => {
   const url = new URL(req.url);
 
@@ -773,6 +810,14 @@ serve(async (req) => {
       const payload = await req.json();
       const entry = payload?.entry?.[0];
       const change = entry?.changes?.[0]?.value;
+
+      if (change?.statuses && change.statuses.length > 0) {
+        if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) {
+          EdgeRuntime.waitUntil(handleStatusUpdates(change.statuses));
+        } else {
+          handleStatusUpdates(change.statuses).catch((e) => console.error("Status handler error:", e));
+        }
+      }
 
       if (change?.messages && change.messages.length > 0) {
         const msg = change.messages[0];
