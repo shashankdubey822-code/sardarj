@@ -1218,6 +1218,48 @@
       };
     }
 
+    async function waitForDeliveryConfirmation(wamids, statusDiv, contextLabel) {
+      if (!Array.isArray(wamids) || wamids.length === 0) {
+        statusDiv.innerHTML = `<span style="color:var(--warning);">⚠️ Meta returned no tracking IDs to verify delivery.</span>`;
+        return;
+      }
+
+      statusDiv.innerHTML = `<span style="color:var(--gold-light);">⏳ Accepted by Meta (${wamids.length}). Waiting for actual phone delivery receipt...</span>`;
+
+      let lastCheck = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await new Promise(r => setTimeout(r, 2000));
+        try {
+          const chkRes = await fetch('/api/admin?action=check_delivery_status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ wamids })
+          });
+          const chk = await chkRes.json();
+          if (!chk.success) continue;
+          lastCheck = chk;
+
+          const confirmed = (chk.delivered || 0) + (chk.read || 0);
+          if ((chk.pending || 0) === 0 || attempt === 5) {
+            if (confirmed > 0 && (chk.failed || 0) === 0 && (chk.pending || 0) === 0) {
+              statusDiv.innerHTML = `<span style="color:var(--success);">✅ ${contextLabel}: Meta confirmed delivered to ${confirmed} recipient(s)!</span>`;
+            } else if ((chk.failed || 0) > 0 && confirmed === 0) {
+              const firstFail = (chk.failures || [])[0];
+              const errNote = firstFail ? `Code ${firstFail.code}: ${firstFail.detail}` : 'Dropped asynchronously by Meta';
+              statusDiv.innerHTML = `<span style="color:var(--danger);">❌ ${contextLabel} NOT delivered (${chk.failed} failed by Meta). ${errNote}</span>`;
+            } else {
+              statusDiv.innerHTML = `<span style="color:var(--warning);">📊 ${contextLabel}: ✅ ${confirmed} delivered, ❌ ${chk.failed || 0} failed, ⏳ ${chk.pending || 0} pending. Refresh Customer Database for per-number status.</span>`;
+            }
+            return;
+          }
+        } catch (_) {}
+      }
+      if (lastCheck) {
+        const confirmed = (lastCheck.delivered || 0) + (lastCheck.read || 0);
+        statusDiv.innerHTML = `<span style="color:var(--warning);">📊 ${contextLabel}: ✅ ${confirmed} delivered, ❌ ${lastCheck.failed || 0} failed, ⏳ ${lastCheck.pending || 0} pending.</span>`;
+      }
+    }
+
     // Send Test Message via Meta Template
     async function sendTestMessage() {
       const statusDiv = document.getElementById('broadcast-status');
@@ -1238,7 +1280,7 @@
         });
         const data = await res.json();
         if (data.success && data.sent > 0) {
-          statusDiv.innerHTML = `<span style="color:var(--success);">✅ Template "${payload.templateName}" sent to +91 9205382254 via WhatsApp Cloud API! Check your phone.</span>`;
+          await waitForDeliveryConfirmation(data.wamids || [], statusDiv, `Test "${payload.templateName}"`);
         } else {
           statusDiv.innerHTML = `<span style="color:var(--danger);">Failed to send test template: ${data.error || 'Check Meta token'}</span>`;
         }
@@ -1269,7 +1311,7 @@
         return;
       }
 
-      statusDiv.innerHTML = `<span style="color:var(--gold-light);">🚀 Broadcasting template "${payload.templateName}" to ${targetCount} customers via Meta WhatsApp API...</span>`;
+      statusDiv.innerHTML = `<span style="color:var(--gold-light);">🚀 Dispatching template "${payload.templateName}" to ${targetCount} customers...</span>`;
       try {
         const res = await fetch('/api/admin?action=broadcast', {
           method: 'POST',
@@ -1278,7 +1320,7 @@
         });
         const data = await res.json();
         if (data.success) {
-          statusDiv.innerHTML = `<span style="color:var(--success);">🎉 Template broadcast complete! Sent to ${data.sent} customers (${data.failed} failed).</span>`;
+          await waitForDeliveryConfirmation(data.wamids || [], statusDiv, `Broadcast "${payload.templateName}"`);
         } else {
           statusDiv.innerHTML = `<span style="color:var(--danger);">Broadcast error: ${data.error}</span>`;
         }

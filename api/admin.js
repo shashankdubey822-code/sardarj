@@ -534,6 +534,7 @@ module.exports = async (req, res) => {
     let successCount = 0;
     let failCount = 0;
     let lastError = null;
+    const acceptedWamids = [];
 
     if (!WHATSAPP_TOKEN) {
       return res.status(500).json({
@@ -673,6 +674,11 @@ module.exports = async (req, res) => {
 
         if (metaRes.status === 200) {
           successCount++;
+          try {
+            const parsedOk = JSON.parse(metaRes.body || '{}');
+            const wamid = parsedOk?.messages?.[0]?.id;
+            if (wamid) acceptedWamids.push(wamid);
+          } catch (_) {}
         } else {
           failCount++;
           try {
@@ -698,8 +704,66 @@ module.exports = async (req, res) => {
       sent: successCount,
       failed: failCount,
       total_recipients: recipients.length,
+      wamids: acceptedWamids,
       error: failCount > 0 && successCount === 0 ? lastError : undefined
     });
+  }
+
+  // 5B. VERIFY REAL DELIVERY STATUS FROM SUPABASE WEBHOOK RECEIPTS
+  if (action === 'check_delivery_status' && req.method === 'POST') {
+    try {
+      const wamids = Array.isArray(req.body?.wamids) ? req.body.wamids.filter(Boolean) : [];
+      if (wamids.length === 0) {
+        return res.status(400).json({ success: false, error: 'No wamids provided' });
+      }
+
+      const statusRes = await supabaseFetch('b2b_inquiries?select=sender_id,status,requirement,created_at&company_name=eq.whatsapp_status&order=id.desc&limit=600');
+      const rows = Array.isArray(statusRes.data) ? statusRes.data : [];
+
+      let delivered = 0;
+      let read = 0;
+      let failed = 0;
+      let pending = 0;
+      const failures = [];
+
+      const rank = { status_read: 4, status_delivered: 3, status_sent: 1 };
+
+      for (const wamid of wamids) {
+        const matched = rows.filter(r => (r.requirement || '').includes(wamid));
+        if (matched.length === 0) {
+          pending++;
+          continue;
+        }
+        // Prefer failed if any, else highest progress (read > delivered > sent)
+        const failRow = matched.find(r => (r.status || '').startsWith('status_failed'));
+        if (failRow) {
+          failed++;
+          failures.push({
+            phone: failRow.sender_id,
+            code: (failRow.status || '').replace('status_failed_', ''),
+            detail: failRow.requirement
+          });
+          continue;
+        }
+        matched.sort((a, b) => (rank[b.status] || 0) - (rank[a.status] || 0));
+        const best = matched[0].status;
+        if (best === 'status_read') read++;
+        else if (best === 'status_delivered') delivered++;
+        else pending++;
+      }
+
+      return res.status(200).json({
+        success: true,
+        total: wamids.length,
+        delivered,
+        read,
+        failed,
+        pending,
+        failures: failures.slice(0, 10)
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: String(err) });
+    }
   }
 
   // 6. GET INSTITUTIONAL RFQS & NOTIFICATION STATS
