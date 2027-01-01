@@ -61,10 +61,6 @@
         el.textContent = 'Cheap Market Uniforms vs. Bedi Fashion ' + years + '-Year Standard';
       } else if (kind === 'years-compare-badge') {
         el.textContent = 'Bedi Fashion Standard (' + years + '+ Years)';
-      } else if (kind === 'years-testimonial') {
-        el.textContent = 'We have partnered with Bedi Fashion, Faridabad for over ' + years + ' years. For our school of 2,400 students, their punctuality in delivering seasonal batches before the April session, combined with colorfast fabrics that last the entire academic year, makes them indispensable.';
-      } else if (kind === 'partner-since') {
-        el.textContent = 'Partner Since ' + FOUNDING_YEAR + ' (' + years + '+ Years)';
       } else if (kind === 'yr-concierge') {
         el.textContent = 'Ask BediBot AI • ' + years + '-Yr Concierge';
       } else if (kind === 'footer-copyright') {
