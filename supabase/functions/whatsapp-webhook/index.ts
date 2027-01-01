@@ -460,6 +460,8 @@ async function handleIncomingMessage(msg: any) {
       userAction = msg.interactive.list_reply.id || "";
       userText = msg.interactive.list_reply.title || "";
     }
+  } else if (msg.type === "button") {
+    userText = (msg.button?.text || msg.button?.payload || "").trim();
   } else if (msg.type === "text") {
     userText = (msg.text?.body || "").trim();
   } else {
