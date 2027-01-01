@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bedi Fashion™ — 39+ Years Premier Institutional Uniform Outfitters | Faridabad & Noida, Delhi NCR</title>
+  <title>Bedi Fashion™ — 40+ Years Premier Institutional Uniform Outfitters | Faridabad & Noida, Delhi NCR</title>
   <meta name="description" content="Suppliers and institutional outfitters of premium school uniforms, corporate wear, industrial safety coveralls, medical scrubs, chef coats, and security guard uniforms in Faridabad & Noida, Delhi NCR since 1987." />
   <meta name="keywords" content="school uniform supplier faridabad, uniform shop noida sector 44, industrial boiler suit supplier delhi ncr, hospital scrub suit supplier haryana, corporate executive uniforms okhla, security guard uniform wholesale india" />
   <meta name="author" content="Bedi Fashion™" />
   
   <!-- Open Graph -->
-  <meta property="og:title" content="Bedi Fashion™ — 39+ Years Premier Uniform Outfitters" />
+  <meta property="og:title" content="Bedi Fashion™ — 40+ Years Premier Uniform Outfitters" />
   <meta property="og:description" content="Supplying 500+ premier institutions with 50,000+ garments annually across our Faridabad Head Office and Noida Shop." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://www.bedifashion.in" />
@@ -97,10 +97,7 @@
   }
   </script>
 
-  <!-- Local Three.js with GLTF & DRACO Loaders -->
-  <script src="js/vendor/three.min.js"></script>
-  <script src="js/vendor/GLTFLoader.js"></script>
-  <script src="js/vendor/DRACOLoader.js"></script>
+  <!-- Three.js & Loaders are lazy-loaded on demand by js/studio3d.js -->
 </head>
 <body>
 
@@ -111,7 +108,7 @@
     <div class="curtain-content">
       <div class="needle-stitch-wrapper">
         <img src="/images/bedi_logo_3d.jpg" alt="Bedi Fashion™ 3D Crest" style="width:92px; height:92px; border-radius:16px; object-fit:cover; box-shadow:0 10px 30px rgba(0,0,0,0.45); border:2px solid rgba(252,211,77,0.45);" />
-        <div class="stitch-badge" data-heritage="years-badge">39 YEARS</div>
+        <div class="stitch-badge" data-heritage="years-badge">40 YEARS</div>
       </div>
       <h2 class="curtain-brand-title font-serif">Bedi Fashion™</h2>
       <p class="curtain-slogan">Crafting Institutional Pride Across North India Since 1987</p>
@@ -360,7 +357,14 @@
               <button class="stage-btn" id="btn-studio-anim-toggle" title="Play/Pause 3D Animation" style="display:none; font-size:13px;" aria-label="Toggle 3D Animation">⏸</button>
             </div>
 
-            <div id="webgl-canvas-container"></div>
+            <div id="webgl-canvas-container">
+              <div class="studio-skeleton-overlay" id="studio-skeleton-overlay" aria-live="polite">
+                <div class="skeleton-shimmer studio-skeleton-silhouette"></div>
+                <div class="skeleton-shimmer studio-skeleton-bar"></div>
+                <div class="skeleton-shimmer studio-skeleton-subbar"></div>
+                <span class="studio-skeleton-caption">3D Tactile Atelier • Ready on Demand</span>
+              </div>
+            </div>
           </div>
 
           <!-- Studio Controls Side Panel -->
@@ -456,7 +460,25 @@
 
         <!-- Products Grid Container -->
         <div class="products-grid" id="products-grid">
-          <!-- Dynamically populated by js/catalog.js -->
+          <!-- Structural Skeleton Placeholders (replaced once catalog loads) -->
+          <div class="skeleton-card" aria-hidden="true">
+            <div class="skeleton-shimmer skeleton-card-img"></div>
+            <div class="skeleton-shimmer skeleton-line-lg"></div>
+            <div class="skeleton-shimmer skeleton-line-md"></div>
+            <div class="skeleton-shimmer skeleton-line-sm"></div>
+          </div>
+          <div class="skeleton-card" aria-hidden="true">
+            <div class="skeleton-shimmer skeleton-card-img"></div>
+            <div class="skeleton-shimmer skeleton-line-lg"></div>
+            <div class="skeleton-shimmer skeleton-line-md"></div>
+            <div class="skeleton-shimmer skeleton-line-sm"></div>
+          </div>
+          <div class="skeleton-card" aria-hidden="true">
+            <div class="skeleton-shimmer skeleton-card-img"></div>
+            <div class="skeleton-shimmer skeleton-line-lg"></div>
+            <div class="skeleton-shimmer skeleton-line-md"></div>
+            <div class="skeleton-shimmer skeleton-line-sm"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -1175,7 +1197,7 @@
   <!-- Floating Gemini BediBot AI Concierge Widget -->
   <div class="bedibot-launcher" id="bedibot-launcher">
     <div class="bedibot-bubble-prompt" id="bedibot-bubble-prompt" data-heritage="yr-concierge">
-      Ask BediBot AI • 39-Yr Concierge
+      Ask BediBot AI • 40-Yr Concierge
     </div>
     <button class="bedibot-toggle-btn" id="btn-toggle-bedibot" aria-label="Open BediBot AI Concierge">
       🧵

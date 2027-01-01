@@ -344,25 +344,104 @@
     return texture;
   }
 
+  let isStudioInitialized = false;
+  let threeLoadPromise = null;
+  let skeletonSafetyTimer = null;
+
+  function showStudioSkeleton(message) {
+    const overlay = document.getElementById('studio-skeleton-overlay');
+    if (!overlay) return;
+    const caption = overlay.querySelector('.studio-skeleton-caption');
+    if (caption && message) caption.textContent = message;
+    overlay.classList.remove('hidden');
+  }
+
+  function hideStudioSkeleton() {
+    if (skeletonSafetyTimer) {
+      clearTimeout(skeletonSafetyTimer);
+      skeletonSafetyTimer = null;
+    }
+    const overlay = document.getElementById('studio-skeleton-overlay');
+    if (overlay) overlay.classList.add('hidden');
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        if (existing.dataset.loaded === '1') return resolve();
+        existing.addEventListener('load', resolve, { once: true });
+        existing.addEventListener('error', reject, { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => {
+        s.dataset.loaded = '1';
+        resolve();
+      };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensureThreeLoaded() {
+    if (typeof THREE !== 'undefined' && typeof THREE.GLTFLoader !== 'undefined') {
+      return Promise.resolve();
+    }
+    if (!threeLoadPromise) {
+      threeLoadPromise = loadScriptOnce('js/vendor/three.min.js')
+        .then(() => Promise.all([
+          loadScriptOnce('js/vendor/GLTFLoader.js'),
+          loadScriptOnce('js/vendor/DRACOLoader.js')
+        ]));
+    }
+    return threeLoadPromise;
+  }
+
   function initStudio() {
     const container = document.getElementById('webgl-canvas-container');
-    if (!container) return;
+    if (!container || isStudioInitialized) return;
 
     if (typeof THREE === 'undefined') {
-      setTimeout(initStudio, 120);
+      showStudioSkeleton('Loading 3D Tactile Atelier…');
+      ensureThreeLoaded()
+        .then(() => initStudio())
+        .catch(() => {
+          showStudioSkeleton('3D Studio unavailable on current connection');
+        });
       return;
     }
 
+    isStudioInitialized = true;
     fabricBumpMap = createProceduralFabricBumpMap();
     meshBumpMap = createProceduralMeshBumpMap();
 
     if (typeof THREE.GLTFLoader !== 'undefined') {
-      gltfLoader = new THREE.GLTFLoader();
+      const rawLoader = new THREE.GLTFLoader();
       if (typeof THREE.DRACOLoader !== 'undefined') {
         const dracoLoader = new THREE.DRACOLoader();
         dracoLoader.setDecoderPath('js/vendor/draco/');
-        gltfLoader.setDRACOLoader(dracoLoader);
+        rawLoader.setDRACOLoader(dracoLoader);
       }
+      const origLoad = rawLoader.load.bind(rawLoader);
+      rawLoader.load = function (url, onLoad, onProgress, onError) {
+        showStudioSkeleton('Downloading 3D Garment Model…');
+        return origLoad(
+          url,
+          function (gltf) {
+            hideStudioSkeleton();
+            if (onLoad) onLoad(gltf);
+          },
+          onProgress,
+          function (err) {
+            hideStudioSkeleton();
+            if (onError) onError(err);
+          }
+        );
+      };
+      gltfLoader = rawLoader;
     }
 
     const width = container.clientWidth || 600;
@@ -555,6 +634,14 @@
   }
 
   function loadGarmentModel(archetypeKey) {
+    if (!scene || typeof THREE === 'undefined') {
+      activeArchetype = archetypeKey;
+      initStudio();
+      return;
+    }
+    showStudioSkeleton('Preparing 3D Garment Structure…');
+    if (skeletonSafetyTimer) clearTimeout(skeletonSafetyTimer);
+    skeletonSafetyTimer = setTimeout(hideStudioSkeleton, 3500);
     if (currentGarmentGroup) {
       scene.remove(currentGarmentGroup);
       currentGarmentGroup.traverse((child) => {
@@ -2681,9 +2768,39 @@
     Object.assign(window.Studio3D, window.Bedi3DStudio);
   }
 
+  function setupLazyStudioTrigger() {
+    const studioSection = document.getElementById('studio');
+    if (!studioSection) return;
+
+    // Trigger lazy load when user clicks "Launch 3D Tactile Studio" or any garment tab
+    document.querySelectorAll('a[href="#studio"], .garment-tab-btn').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (el.dataset && el.dataset.archetype) {
+          activeArchetype = el.dataset.archetype;
+        }
+        initStudio();
+      }, { passive: true });
+    });
+
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver((entries, obs) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            obs.disconnect();
+            initStudio();
+            break;
+          }
+        }
+      }, { rootMargin: '250px 0px' });
+      observer.observe(studioSection);
+    } else {
+      initStudio();
+    }
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initStudio);
+    document.addEventListener('DOMContentLoaded', setupLazyStudioTrigger);
   } else {
-    initStudio();
+    setupLazyStudioTrigger();
   }
 })();

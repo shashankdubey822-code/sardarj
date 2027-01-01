@@ -74,6 +74,8 @@ html {
   scroll-behavior: smooth;
   font-size: 16px;
   -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body {
@@ -84,6 +86,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  max-width: 100%;
   padding-bottom: 74px; /* Space for Sticky Bottom Action Bar */
 }
 
@@ -1667,7 +1670,7 @@ a {
 /* Product Cards Grid */
 .products-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
   gap: 30px;
 }
 
@@ -1899,7 +1902,7 @@ a {
 
 .materials-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 24px;
   margin-bottom: 60px;
 }
@@ -2124,7 +2127,7 @@ a {
 
 .testimonials-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 28px;
 }
 
@@ -3228,7 +3231,101 @@ section[id] {
 }
 
 /* ==========================================================================
-   RESPONSIVE MEDIA QUERIES
+   SKELETON LOADERS & STRUCTURAL PLACEHOLDERS (SLOW-NETWORK SAFE)
+   ========================================================================== */
+@keyframes skeleton-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #F3EFE8 25%, #FAF7F2 50%, #EFE9DF 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.45s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+.studio-skeleton-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  gap: 14px;
+  background: radial-gradient(circle at 50% 42%, #FFFFFF 0%, #F5F2EC 65%, #EAE5DC 100%);
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+
+.studio-skeleton-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.studio-skeleton-silhouette {
+  width: 170px;
+  height: 230px;
+  border-radius: 18px;
+}
+
+.studio-skeleton-bar {
+  width: min(260px, 80%);
+  height: 14px;
+  border-radius: 999px;
+}
+
+.studio-skeleton-subbar {
+  width: min(190px, 60%);
+  height: 11px;
+  border-radius: 999px;
+}
+
+.studio-skeleton-caption {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+
+.skeleton-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skeleton-card-img {
+  width: 100%;
+  height: 200px;
+  border-radius: 10px;
+}
+
+.skeleton-line-lg {
+  height: 18px;
+  width: 78%;
+}
+
+.skeleton-line-md {
+  height: 13px;
+  width: 55%;
+}
+
+.skeleton-line-sm {
+  height: 36px;
+  width: 100%;
+  border-radius: 10px;
+}
+
+/* ==========================================================================
+   RESPONSIVE MEDIA QUERIES (PC & MOBILE HARMONY)
    ========================================================================== */
 @media (max-width: 1180px) {
   .nav-links {
@@ -3255,38 +3352,138 @@ section[id] {
 }
 
 @media (max-width: 768px) {
+  body {
+    padding-bottom: 84px;
+  }
+  .container {
+    padding: 0 16px;
+  }
+  .seasonal-banner {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
+  }
+  .nav-container {
+    padding: 8px 14px;
+    gap: 10px;
+    min-height: 64px;
+  }
+  .brand-logo-3d {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+  }
+  .brand-title {
+    font-size: 19px;
+  }
+  .brand-subtitle {
+    font-size: 9.5px;
+    letter-spacing: 0.05em;
+  }
   .nav-links, .btn-nav-call {
     display: none;
   }
   .mobile-menu-toggle {
     display: block;
+    padding: 4px 6px;
+    line-height: 1;
+  }
+  .hero-editorial {
+    padding: 36px 0 40px 0;
   }
   .hero-title {
-    font-size: 38px;
+    font-size: 36px;
+    line-height: 1.12;
   }
   .hero-metrics {
     grid-template-columns: 1fr 1fr;
+  }
+  .webgl-stage {
+    min-height: 360px;
   }
   .bottom-coordinates {
     display: none;
   }
   .atelier-bottom-bar {
+    height: auto;
+    min-height: 60px;
+    padding: 8px 10px;
     justify-content: center;
   }
   .bottom-actions {
     width: 100%;
-    justify-content: space-around;
+    gap: 6px;
+    justify-content: space-between;
   }
   .btn-bottom {
-    padding: 8px 12px;
-    font-size: 12px;
+    padding: 8px 6px;
+    font-size: 11px;
+    line-height: 1.25;
     flex: 1;
+    min-height: 44px;
     text-align: center;
     justify-content: center;
+    white-space: normal;
+  }
+  .bedibot-launcher {
+    bottom: 84px;
+    right: 12px;
+    gap: 8px;
+  }
+  .bedibot-bubble-prompt {
+    font-size: 11px;
+    padding: 6px 10px;
+  }
+  .bedibot-toggle-btn {
+    width: 48px;
+    height: 48px;
+    font-size: 22px;
+  }
+  .bedibot-window {
+    right: 12px;
+    bottom: 84px;
+    width: calc(100vw - 24px);
+    height: min(70vh, 500px);
   }
 }
 
 @media (max-width: 480px) {
+  .nav-container {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .brand-block {
+    gap: 8px;
+    min-width: 0;
+  }
+  .brand-logo-3d {
+    width: 38px;
+    height: 38px;
+  }
+  .brand-title {
+    font-size: 16.5px;
+  }
+  .brand-subtitle {
+    font-size: 8.5px;
+    letter-spacing: 0.03em;
+  }
+  .nav-actions {
+    gap: 6px;
+  }
+  .btn-lang {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .btn-nav-wa {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+  .hero-title {
+    font-size: 31px;
+  }
   .hero-metrics {
     grid-template-columns: 1fr;
   }
@@ -3295,5 +3492,8 @@ section[id] {
   }
   .footer-grid {
     grid-template-columns: 1fr;
+  }
+  .bedibot-bubble-prompt {
+    display: none;
   }
 }
