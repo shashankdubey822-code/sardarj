@@ -80,16 +80,51 @@ module.exports = async (req, res) => {
 
   const action = req.query.action || req.body?.action;
 
-  // 1. GET CONTACTS LIST
+  // 1. GET CONTACTS LIST WITH LATEST DELIVERY STATUS
   if (action === 'get_contacts' || (req.method === 'GET' && !action)) {
     try {
-      const result = await supabaseFetch('customer_contacts?select=*&order=id.desc&limit=200');
+      const result = await supabaseFetch('customer_contacts?select=*&order=id.desc&limit=500');
       const countResult = await supabaseFetch('customer_contacts?select=count');
       const total = Array.isArray(countResult.data) ? countResult.data[0]?.count || 0 : (result.data?.length || 0);
 
+      // Fetch latest WhatsApp delivery statuses logged by webhook
+      const statusRes = await supabaseFetch('b2b_inquiries?select=sender_id,status,requirement,created_at&company_name=eq.whatsapp_status&order=id.desc&limit=1000');
+      const statusMap = new Map();
+      if (Array.isArray(statusRes.data)) {
+        for (const row of statusRes.data) {
+          const phone = normalizePhone(row.sender_id);
+          if (phone && !statusMap.has(phone)) {
+            statusMap.set(phone, {
+              status: row.status || 'unknown',
+              detail: row.requirement || '',
+              at: row.created_at || ''
+            });
+          }
+        }
+      }
+
+      const contacts = (Array.isArray(result.data) ? result.data : []).map(c => {
+        const norm = normalizePhone(c.phone);
+        const st = statusMap.get(norm);
+        let delivery_state = 'not_sent';
+        if (st) {
+          if (st.status === 'status_read' || st.status === 'status_delivered' || st.status === 'status_sent') {
+            delivery_state = st.status.replace('status_', '');
+          } else if (st.status.startsWith('status_failed')) {
+            delivery_state = 'failed';
+          }
+        }
+        return {
+          ...c,
+          delivery_state,
+          delivery_status: st?.status || 'not_sent',
+          delivery_detail: st?.detail || ''
+        };
+      });
+
       return res.status(200).json({
         total,
-        contacts: Array.isArray(result.data) ? result.data : []
+        contacts
       });
     } catch (err) {
       return res.status(500).json({ error: String(err) });
@@ -650,6 +685,11 @@ module.exports = async (req, res) => {
       } catch (err) {
         failCount++;
         lastError = err.message;
+      }
+
+      // Pace outbound Meta requests (120ms delay) to prevent #130429 burst rate-limit drops
+      if (recipients.length > 1) {
+        await new Promise(resolve => setTimeout(resolve, 120));
       }
     }
 

@@ -470,6 +470,8 @@
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.8rem; margin-bottom:1rem;">
           <div class="card-title" style="margin-bottom:0;">📋 Stored Customer Directory (<span id="table-count">0</span>)</div>
           <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="btn-secondary" onclick="selectAllNonSentContacts()" style="padding:0.45rem 0.9rem; font-size:0.82rem; border-color:rgba(212,175,55,0.55); color:var(--gold-light);">☑️ Select All Non-Sent</button>
+            <button type="button" class="btn-gold" id="btn-broadcast-selected-contacts" onclick="goToSelectedBroadcast()" disabled style="padding:0.45rem 0.9rem; font-size:0.82rem;">🚀 Broadcast to Selected (<span id="selected-broadcast-count">0</span>)</button>
             <button type="button" class="btn-secondary" id="btn-delete-selected-contacts" onclick="deleteSelectedContacts()" disabled style="padding:0.45rem 0.9rem; font-size:0.82rem; border-color:rgba(239,68,68,0.45); color:#fca5a5;">🗑️ Delete Selected (<span id="selected-contacts-count">0</span>)</button>
             <button type="button" class="btn-secondary" id="btn-delete-all-contacts" onclick="deleteAllContacts()" style="padding:0.45rem 0.9rem; font-size:0.82rem; border-color:rgba(239,68,68,0.65); color:#ef4444;">⚠️ Delete All Contacts</button>
           </div>
@@ -485,12 +487,13 @@
                 <th>ID</th>
                 <th>Phone Number</th>
                 <th>Name</th>
+                <th>Delivery Status</th>
                 <th>Organization</th>
                 <th>Date Added</th>
               </tr>
             </thead>
             <tbody id="contacts-table-body">
-              <tr><td colspan="6" style="text-align:center; color:var(--text-muted);">Loading contacts from Supabase...</td></tr>
+              <tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Loading contacts from Supabase...</td></tr>
             </tbody>
           </table>
         </div>
@@ -532,9 +535,13 @@
         </div>
 
         <!-- Dispatch Actions -->
+        <div id="selected-target-banner" style="display:none; margin-top:1rem; padding:0.7rem 1rem; border-radius:8px; background:rgba(212,175,55,0.12); border:1px solid rgba(212,175,55,0.35); color:var(--gold-light); font-size:0.85rem; text-align:center;">
+          🎯 Targeting <strong id="selected-target-count">0</strong> selected contact(s) from Customer Database
+          <a href="#" onclick="clearSelectedForBroadcast(); return false;" style="color:#fca5a5; margin-left:10px; text-decoration:underline;">Clear Selection</a>
+        </div>
         <div style="display:flex; gap:1rem; flex-wrap:wrap; margin-top: 1.5rem; justify-content:center;">
           <button class="btn-secondary" onclick="sendTestMessage()">📱 Send Test to My WhatsApp (+91 9205382254)</button>
-          <button class="btn-gold" onclick="broadcastToAll()">🚀 Broadcast Template to All Unique Customers</button>
+          <button class="btn-gold" id="btn-main-broadcast" onclick="broadcastToAll()">🚀 Broadcast Template to All Unique Customers</button>
         </div>
         <div id="broadcast-status" style="margin-top: 1rem; text-align:center; font-weight:600;"></div>
 
@@ -792,22 +799,38 @@
           const selectAllCb = document.getElementById('select-all-contacts');
           if (selectAllCb) selectAllCb.checked = false;
           if (data.contacts.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">No contacts stored yet. Upload your ESO CSV above!</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">No contacts stored yet. Upload your ESO CSV above!</td></tr>';
             updateSelectedContactsCount();
             return;
           }
-          tbody.innerHTML = data.contacts.map(c => `
+          tbody.innerHTML = data.contacts.map(c => {
+            const state = c.delivery_state || 'not_sent';
+            const detail = (c.delivery_detail || '').replace(/"/g, '&quot;');
+            let statusBadge = '<span class="badge" style="background:rgba(148,163,184,0.15); color:#cbd5e1;">⏳ Not Sent</span>';
+            if (state === 'read') {
+              statusBadge = '<span class="badge badge-success" title="' + detail + '">✅ Read</span>';
+            } else if (state === 'delivered') {
+              statusBadge = '<span class="badge badge-success" title="' + detail + '">✅ Delivered</span>';
+            } else if (state === 'sent') {
+              statusBadge = '<span class="badge badge-success" title="' + detail + '">✅ Sent</span>';
+            } else if (state === 'failed') {
+              const codeMatch = (c.delivery_status || '').replace('status_failed_', '');
+              statusBadge = `<span class="badge badge-danger" title="${detail}">❌ Failed (${codeMatch || 'err'})</span>`;
+            }
+            const isNonSent = (state === 'not_sent' || state === 'failed');
+            return `
             <tr>
               <td style="text-align:center;">
-                <input type="checkbox" class="contact-row-checkbox" data-id="${c.id}" data-phone="${c.phone}" onchange="updateSelectedContactsCount()" style="width:16px; height:16px; cursor:pointer; accent-color:var(--gold-primary);">
+                <input type="checkbox" class="contact-row-checkbox" data-id="${c.id}" data-phone="${c.phone}" data-nonsent="${isNonSent ? '1' : '0'}" onchange="updateSelectedContactsCount()" style="width:16px; height:16px; cursor:pointer; accent-color:var(--gold-primary);">
               </td>
               <td>${c.id}</td>
               <td><strong>+${c.phone}</strong></td>
               <td>${c.name || 'Valued Customer'}</td>
+              <td>${statusBadge}</td>
               <td>${c.organization || '—'}</td>
               <td>${(c.created_at || '').slice(0, 10)}</td>
-            </tr>
-          `).join('');
+            </tr>`;
+          }).join('');
           updateSelectedContactsCount();
         }
       } catch (e) {
@@ -822,17 +845,63 @@
       updateSelectedContactsCount();
     }
 
+    function selectAllNonSentContacts() {
+      const allBoxes = document.querySelectorAll('.contact-row-checkbox');
+      let selectedCount = 0;
+      allBoxes.forEach(cb => {
+        const shouldSelect = cb.dataset.nonsent === '1';
+        cb.checked = shouldSelect;
+        if (shouldSelect) selectedCount++;
+      });
+      const selectAllCb = document.getElementById('select-all-contacts');
+      if (selectAllCb) selectAllCb.checked = (allBoxes.length > 0 && selectedCount === allBoxes.length);
+      updateSelectedContactsCount();
+    }
+
+    let selectedPhonesForBroadcast = [];
+
     function updateSelectedContactsCount() {
       const checkedBoxes = document.querySelectorAll('.contact-row-checkbox:checked');
       const allBoxes = document.querySelectorAll('.contact-row-checkbox');
       const countEl = document.getElementById('selected-contacts-count');
+      const bcastCountEl = document.getElementById('selected-broadcast-count');
       const delBtn = document.getElementById('btn-delete-selected-contacts');
+      const bcastBtn = document.getElementById('btn-broadcast-selected-contacts');
       const selectAllCb = document.getElementById('select-all-contacts');
 
       if (countEl) countEl.innerText = checkedBoxes.length;
+      if (bcastCountEl) bcastCountEl.innerText = checkedBoxes.length;
       if (delBtn) delBtn.disabled = checkedBoxes.length === 0;
+      if (bcastBtn) bcastBtn.disabled = checkedBoxes.length === 0;
       if (selectAllCb && allBoxes.length > 0) {
         selectAllCb.checked = checkedBoxes.length === allBoxes.length;
+      }
+    }
+
+    function goToSelectedBroadcast() {
+      selectedPhonesForBroadcast = Array.from(document.querySelectorAll('.contact-row-checkbox:checked'))
+        .map(cb => cb.dataset.phone)
+        .filter(Boolean);
+      updateBroadcastTargetUI();
+      switchTab('broadcast');
+    }
+
+    function clearSelectedForBroadcast() {
+      selectedPhonesForBroadcast = [];
+      updateBroadcastTargetUI();
+    }
+
+    function updateBroadcastTargetUI() {
+      const banner = document.getElementById('selected-target-banner');
+      const cnt = document.getElementById('selected-target-count');
+      const mainBtn = document.getElementById('btn-main-broadcast');
+      if (selectedPhonesForBroadcast.length > 0) {
+        if (banner) banner.style.display = 'block';
+        if (cnt) cnt.innerText = selectedPhonesForBroadcast.length;
+        if (mainBtn) mainBtn.innerText = `🚀 Broadcast Template to Selected (${selectedPhonesForBroadcast.length}) Customers`;
+      } else {
+        if (banner) banner.style.display = 'none';
+        if (mainBtn) mainBtn.innerText = '🚀 Broadcast Template to All Unique Customers';
       }
     }
 
@@ -1178,23 +1247,29 @@
       }
     }
 
-    // Broadcast Template to All Customers
+    // Broadcast Template to Selected or All Customers
     async function broadcastToAll() {
       const statusDiv = document.getElementById('broadcast-status');
       let payload;
       try {
-        payload = buildTemplateBroadcastPayload();
+        const extra = selectedPhonesForBroadcast.length > 0
+          ? { selectedPhones: selectedPhonesForBroadcast }
+          : {};
+        payload = buildTemplateBroadcastPayload(extra);
       } catch (err) {
         statusDiv.innerHTML = `<span style="color:var(--danger);">${err.message}</span>`;
         return;
       }
 
-      const total = document.getElementById('stat-total-contacts').innerText;
-      if (!confirm(`Are you sure you want to broadcast template "${payload.templateName}" to all ${total} unique customers in your database?`)) {
+      const targetCount = selectedPhonesForBroadcast.length > 0
+        ? `${selectedPhonesForBroadcast.length} selected`
+        : `all ${document.getElementById('stat-total-contacts').innerText} unique`;
+
+      if (!confirm(`Are you sure you want to broadcast template "${payload.templateName}" to ${targetCount} customers?`)) {
         return;
       }
 
-      statusDiv.innerHTML = `<span style="color:var(--gold-light);">🚀 Broadcasting template "${payload.templateName}" to all customers via Meta WhatsApp API...</span>`;
+      statusDiv.innerHTML = `<span style="color:var(--gold-light);">🚀 Broadcasting template "${payload.templateName}" to ${targetCount} customers via Meta WhatsApp API...</span>`;
       try {
         const res = await fetch('/api/admin?action=broadcast', {
           method: 'POST',
@@ -1203,7 +1278,7 @@
         });
         const data = await res.json();
         if (data.success) {
-          statusDiv.innerHTML = `<span style="color:var(--success);">🎉 Template broadcast complete! Sent to ${data.sent} unique customers (${data.failed} failed).</span>`;
+          statusDiv.innerHTML = `<span style="color:var(--success);">🎉 Template broadcast complete! Sent to ${data.sent} customers (${data.failed} failed).</span>`;
         } else {
           statusDiv.innerHTML = `<span style="color:var(--danger);">Broadcast error: ${data.error}</span>`;
         }
